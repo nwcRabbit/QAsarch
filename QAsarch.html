@@ -1,0 +1,853 @@
+<!DOCTYPE html>
+<html lang="ja" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CSV検索</title>
+  <style>
+    :root {
+      --chrome-frame: #202124;
+      --chrome-tab-hover: #2d2f34;
+      --chrome-divider: #3c4043;
+      --chrome-toolbar: #35363a;
+      --chrome-omnibox: #202124;
+      --chrome-omnibox-hover: #292a2d;
+      --chrome-border: #4a4d52;
+      --chrome-text: #e8eaed;
+      --chrome-muted: #9aa0a6;
+      --chrome-blue: #8ab4f8;
+      --chrome-favicon-bg: #4a4d52;
+      --chrome-favicon-text: #e8eaed;
+      --chrome-active-favicon-bg: rgba(138, 180, 248, 0.18);
+      --table-head: #292a2d;
+      --table-border: #3c4043;
+      --table-cell-border: #2f3136;
+      --drop-hover: rgba(138, 180, 248, 0.14);
+      --hover-overlay: rgba(232, 234, 237, 0.12);
+      --outer-bg: #161719;
+      --hit-bg: rgba(251, 188, 4, 0.34);
+      --hit-text: #fff3b0;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", Roboto, "Hiragino Sans", "Noto Sans JP", sans-serif;
+      background: var(--outer-bg);
+      color: var(--chrome-text);
+      height: 100vh;
+      height: 100dvh;
+      padding: 12px clamp(16px, 4vw, 64px) 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .app-shell {
+      width: 100%;
+      max-width: 1600px;
+      margin: 0 auto;
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      background: var(--chrome-toolbar);
+      border: 1px solid var(--chrome-border);
+      border-bottom: none;
+      border-radius: 12px 12px 0 0;
+      overflow: hidden;
+    }
+
+    /* Chrome風タブストリップ */
+    .tabstrip {
+      display: flex;
+      align-items: flex-end;
+      padding: 8px 8px 0 10px;
+      background: var(--chrome-frame);
+      overflow-x: auto;
+      scrollbar-width: none;
+      flex-shrink: 0;
+    }
+    .tabstrip::-webkit-scrollbar { display: none; }
+
+    .tab {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      flex: 1 1 0;
+      min-width: 56px;
+      max-width: 260px;
+      height: 34px;
+      padding: 0 6px 0 10px;
+      margin: 0 2px;
+      border-radius: 9px 9px 0 0;
+      background: transparent;
+      color: var(--chrome-muted);
+      font-size: 12.5px;
+      cursor: pointer;
+      user-select: none;
+      transition: background-color 0.12s ease, color 0.12s ease;
+    }
+    .tab:not(.active):not(:hover)::after {
+      content: "";
+      position: absolute;
+      right: -2px;
+      top: 9px;
+      width: 1px;
+      height: 16px;
+      background: var(--chrome-divider);
+    }
+    .tab:hover:not(.active) {
+      background: var(--chrome-tab-hover);
+      color: var(--chrome-text);
+    }
+    .tab.active {
+      background: var(--chrome-toolbar);
+      color: var(--chrome-text);
+      z-index: 2;
+    }
+    .tab.active::before,
+    .tab.active::after {
+      content: "";
+      position: absolute;
+      bottom: 0;
+      width: 10px;
+      height: 10px;
+      pointer-events: none;
+    }
+    .tab.active::before {
+      left: -10px;
+      background: radial-gradient(circle at 0 0, transparent 10px, #35363a 10.5px);
+    }
+    .tab.active::after {
+      right: -10px;
+      background: radial-gradient(circle at 100% 0, transparent 10px, #35363a 10.5px);
+    }
+
+    .tab-favicon {
+      width: 15px;
+      height: 15px;
+      border-radius: 3px;
+      background: var(--chrome-favicon-bg);
+      color: var(--chrome-favicon-text);
+      font-size: 9px;
+      font-weight: 700;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+    .tab.active .tab-favicon {
+      background: var(--chrome-active-favicon-bg);
+      color: var(--chrome-blue);
+    }
+    .tab-title {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .tab-close {
+      width: 20px;
+      height: 20px;
+      border: none;
+      border-radius: 50%;
+      background: transparent;
+      color: inherit;
+      font-size: 14px;
+      line-height: 1;
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+      opacity: 0.75;
+      flex-shrink: 0;
+    }
+    .tab-close:hover { background: var(--hover-overlay); opacity: 1; }
+
+    .tab-new {
+      width: 30px;
+      height: 30px;
+      margin: 0 0 2px 4px;
+      border: none;
+      border-radius: 50%;
+      background: transparent;
+      color: var(--chrome-muted);
+      font-size: 19px;
+      line-height: 1;
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+    .tab-new:hover { background: var(--hover-overlay); color: var(--chrome-text); }
+
+    /* Chrome風ツールバー＆オムニボックス */
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      padding: 7px 10px;
+      background: var(--chrome-toolbar);
+      position: relative;
+      z-index: 1;
+      flex-shrink: 0;
+    }
+    .toolbar button, .toolbar select, .search-help button {
+      font: inherit;
+      font-size: 12.5px;
+      height: 32px;
+      padding: 0 11px;
+      border: 1px solid var(--chrome-border);
+      border-radius: 16px;
+      background: var(--chrome-omnibox);
+      color: var(--chrome-text);
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .toolbar button:hover:not(:disabled), .toolbar select:hover, .search-help button:hover:not(:disabled) {
+      background: var(--chrome-omnibox-hover);
+    }
+    .toolbar button:disabled, .search-help button:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
+    .omnibox {
+      flex: 1;
+      min-width: 220px;
+      height: 32px;
+      padding: 0 14px;
+      border: 1px solid var(--chrome-border);
+      border-radius: 16px;
+      background: var(--chrome-omnibox);
+      color: var(--chrome-text);
+      font: inherit;
+      font-size: 13px;
+    }
+    .omnibox::placeholder { color: var(--chrome-muted); }
+    .omnibox:focus {
+      outline: none;
+      background: var(--chrome-toolbar);
+      border-color: var(--chrome-blue);
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--chrome-blue) 28%, transparent);
+    }
+    .toolbar-tail {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-left: auto;
+      flex-wrap: wrap;
+    }
+    .count {
+      font-size: 12px;
+      color: var(--chrome-muted);
+      white-space: nowrap;
+    }
+
+    /* 検索バー下の説明＆ページ選択 */
+    .search-help {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px 14px;
+      padding: 5px 12px 7px 14px;
+      background: var(--chrome-toolbar);
+      border-bottom: 1px solid var(--chrome-border);
+      color: var(--chrome-muted);
+      font-size: 11.5px;
+      line-height: 1.4;
+      flex-shrink: 0;
+    }
+    .search-help-items {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 14px;
+      align-items: center;
+      min-width: 0;
+    }
+    .search-help code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      color: var(--chrome-text);
+      background: var(--chrome-omnibox);
+      border: 1px solid var(--table-border);
+      border-radius: 5px;
+      padding: 0 5px;
+      font-size: 11px;
+    }
+    .pagination {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      flex-wrap: nowrap;
+      margin-left: auto;
+      min-width: 0;
+      max-width: 100%;
+    }
+    .page-numbers {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      flex-wrap: nowrap;
+      flex-shrink: 0;
+    }
+    .page-btn {
+      width: 34px;
+      min-width: 34px;
+      height: 28px !important;
+      padding: 0 !important;
+      border-radius: 10px !important;
+      font-size: 11.5px !important;
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
+      flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .page-btn.is-current {
+      background: var(--chrome-active-favicon-bg) !important;
+      border-color: var(--chrome-blue) !important;
+      color: var(--chrome-blue) !important;
+      font-weight: 700;
+    }
+
+    /* 結果ビュー */
+    .viewport {
+      flex: 1;
+      min-height: 0;
+      overflow: auto;
+      background: var(--chrome-toolbar);
+      -webkit-overflow-scrolling: touch;
+    }
+    .drop-hint {
+      padding: 56px 20px;
+      text-align: center;
+      color: var(--chrome-muted);
+      font-size: 13.5px;
+      line-height: 1.7;
+    }
+    .drop-hint.dragover { background: var(--drop-hover); color: var(--chrome-blue); }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+      table-layout: fixed;
+    }
+    th, td {
+      border-bottom: 1px solid var(--table-border);
+      border-right: 1px solid var(--table-cell-border);
+      padding: 9px 12px;
+      text-align: left;
+      vertical-align: top;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+    th:first-child, td:first-child { width: 50%; }
+    th:last-child, td:last-child { width: 50%; border-right: none; }
+    th {
+      position: sticky;
+      top: 0;
+      background: var(--table-head);
+      color: var(--chrome-muted);
+      font-weight: 600;
+      z-index: 1;
+    }
+    mark.hit {
+      background: var(--hit-bg);
+      color: var(--hit-text);
+      border-radius: 3px;
+      padding: 0 2px;
+    }
+
+    /* スマホ対応 */
+    @media (max-width: 640px) {
+      body { padding: 8px 10px 0; }
+      .app-shell { border-radius: 10px 10px 0 0; }
+      .tabstrip { padding: 6px 6px 0; }
+      .tab {
+        min-width: 48px;
+        max-width: none;
+        gap: 4px;
+        height: 32px;
+        padding: 0 4px 0 7px;
+        font-size: 11.5px;
+      }
+      .toolbar { padding: 6px 8px; gap: 6px; }
+      .toolbar button, .toolbar select { height: 34px; font-size: 12px; padding: 0 9px; }
+      .omnibox { width: 100%; min-width: 0; flex: none; height: 36px; font-size: 14px; }
+      .toolbar-tail { width: 100%; justify-content: space-between; margin-left: 0; }
+      .search-help {
+        flex-direction: column;
+        align-items: stretch;
+        padding: 5px 10px 7px;
+        gap: 6px;
+        font-size: 11px;
+      }
+      .search-help-items { gap: 4px 10px; }
+      .pagination {
+        display: flex;
+        width: 100%;
+        justify-content: flex-start;
+        overflow-x: auto;
+        scrollbar-width: none;
+        gap: 4px;
+        margin-left: 0;
+        padding-bottom: 1px;
+        -webkit-overflow-scrolling: touch;
+      }
+      .pagination::-webkit-scrollbar { display: none; }
+      .page-btn { width: 32px; min-width: 32px; height: 30px !important; font-size: 11px !important; }
+      th, td { padding: 7px 8px; font-size: 12.5px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <div class="tabstrip" id="tabstrip"></div>
+
+    <div class="toolbar">
+      <input class="omnibox" id="queryInput" type="search" placeholder='例: ピカチュウ まひ -ピカチュウex "+30"' />
+
+      <div class="toolbar-tail">
+        <span class="count" id="count">0 / 0 件</span>
+        <select id="pageSize" title="表示件数">
+          <option value="50" selected>50件</option>
+          <option value="100">100件</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="search-help" aria-label="検索方法の説明とページ切り替え">
+      <div class="search-help-items">
+        <span><code>スペース</code> ：AND検索</span>
+        <span><code>-</code> ：除外検索</span>
+        <span><code>" "</code> ：エスケープ・厳密一致</span>
+      </div>
+      <nav class="pagination" id="pagination" aria-label="ページ切り替え">
+        <button id="firstPage" class="page-btn" type="button" title="最初のページ" aria-label="最初のページ" disabled>&laquo;</button>
+        <button id="prevPage" class="page-btn" type="button" title="前のページ" aria-label="前のページ" disabled>&lsaquo;</button>
+        <span class="page-numbers" id="pageNumbers"></span>
+        <button id="nextPage" class="page-btn" type="button" title="次のページ" aria-label="次のページ" disabled>&rsaquo;</button>
+        <button id="lastPage" class="page-btn" type="button" title="最後のページ" aria-label="最後のページ" disabled>&raquo;</button>
+      </nav>
+    </div>
+
+    <div class="viewport" id="viewport">
+      <div class="drop-hint" id="dropHint">
+        データを読み込み中...
+      </div>
+      <table id="table" hidden>
+        <thead id="thead"></thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const DEFAULT_CSV_PATH = "./QA.csv";
+    let qaHeaders = ["質問", "回答"];
+    let rows = []; // { q, a }
+    let nextId = 1;
+    let tabs = [];
+    let activeId = null;
+
+    function detectDelimiter(text) {
+      const head = text.split(/\r?\n/).slice(0, 5).join("\n");
+      return (head.match(/\t/g) || []).length > (head.match(/,/g) || []).length ? "\t" : ",";
+    }
+
+    function parseCSV(text, delim) {
+      const out = [];
+      let row = [], cell = "", q = false;
+      for (let i = 0; i < text.length; i++) {
+        const c = text[i], n = text[i + 1];
+        if (q) {
+          if (c === '"' && n === '"') { cell += '"'; i++; }
+          else if (c === '"') q = false;
+          else cell += c;
+        } else {
+          if (c === '"') q = true;
+          else if (c === delim) { row.push(cell); cell = ""; }
+          else if (c === "\r" && n === "\n") { row.push(cell); out.push(row); row = []; cell = ""; i++; }
+          else if (c === "\n" || c === "\r") { row.push(cell); out.push(row); row = []; cell = ""; }
+          else cell += c;
+        }
+      }
+      if (cell.length || row.length) { row.push(cell); out.push(row); }
+      return out.filter(r => !(r.length === 1 && r[0] === ""));
+    }
+
+    // カタカナ→ひらがな正規化＆英字小文字化（"..." の厳密一致には使わない）
+    function normalizeFuzzy(text) {
+      return String(text)
+        .toLowerCase()
+        .replace(/[\u30A1-\u30F6]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0x60));
+    }
+
+    // スペースAND検索 & -語句 除外検索のトークン分解
+    function parseQuery(raw) {
+      const include = [];
+      const exclude = [];
+      const tokenRe = /(-?)"([^"]*)"|(\S+)/g;
+      let m;
+      while ((m = tokenRe.exec(raw)) !== null) {
+        if (m[2] !== undefined) {
+          const term = m[2];
+          if (!term) continue;
+          const token = { value: term, exact: true };
+          if (m[1] === "-") exclude.push(token);
+          else include.push(token);
+        } else {
+          const tok = m[3];
+          if (tok.startsWith("-") && tok.length > 1) {
+            exclude.push({ value: normalizeFuzzy(tok.slice(1)), exact: false });
+          } else {
+            include.push({ value: normalizeFuzzy(tok), exact: false });
+          }
+        }
+      }
+      return { include, exclude };
+    }
+
+    function esc(s) {
+      return String(s).replace(/[&<>"']/g, m => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m]));
+    }
+
+    function escapeRegExp(s) {
+      return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    }
+
+    function buildFuzzyCharPattern(ch) {
+      if (ch === "ヴ") return "(?:ヴ|ゔ)";
+      const code = ch.charCodeAt(0);
+      if (code >= 0x30A1 && code <= 0x30F6) {
+        const hira = String.fromCharCode(code - 0x60);
+        return `(?:${escapeRegExp(ch)}|${escapeRegExp(hira)})`;
+      }
+      if (code >= 0x3041 && code <= 0x3096) {
+        const kata = String.fromCharCode(code + 0x60);
+        return `(?:${escapeRegExp(ch)}|${escapeRegExp(kata)})`;
+      }
+      if (/[a-zA-Z]/.test(ch)) {
+        return `(?:${escapeRegExp(ch.toLowerCase())}|${escapeRegExp(ch.toUpperCase())})`;
+      }
+      return escapeRegExp(ch);
+    }
+
+    function buildFuzzyPattern(term) {
+      return [...normalizeFuzzy(term)].map(buildFuzzyCharPattern).join("");
+    }
+
+    function highlightText(text, terms) {
+      const raw = String(text);
+      const patterns = [];
+      const seen = new Set();
+
+      for (const t of terms) {
+        if (!t || !t.value) continue;
+        const pat = t.exact ? escapeRegExp(t.value) : buildFuzzyPattern(t.value);
+        const key = (t.exact ? "E:" : "F:") + pat;
+        if (!seen.has(key)) {
+          seen.add(key);
+          patterns.push({ pat, flags: t.exact ? "g" : "gi" });
+        }
+      }
+      if (!patterns.length) return esc(raw);
+
+      const matches = [];
+      for (const { pat, flags } of patterns) {
+        const re = new RegExp(pat, flags);
+        let m;
+        while ((m = re.exec(raw)) !== null) {
+          if (m[0].length === 0) { re.lastIndex++; continue; }
+          matches.push({ start: m.index, end: m.index + m[0].length });
+        }
+      }
+      if (!matches.length) return esc(raw);
+
+      matches.sort((a, b) => a.start - b.start || (b.end - b.start) - (a.end - a.start));
+      const merged = [];
+      for (const cur of matches) {
+        const prev = merged[merged.length - 1];
+        if (prev && cur.start <= prev.end) {
+          prev.end = Math.max(prev.end, cur.end);
+        } else {
+          merged.push({ ...cur });
+        }
+      }
+
+      let out = "";
+      let last = 0;
+      for (const seg of merged) {
+        out += esc(raw.slice(last, seg.start));
+        out += `<mark class="hit">${esc(raw.slice(seg.start, seg.end))}</mark>`;
+        last = seg.end;
+      }
+      out += esc(raw.slice(last));
+      return out;
+    }
+
+    function matchesQuery(qText, aText, queryObj) {
+      const { include, exclude } = queryObj;
+      if (!include.length && !exclude.length) return true;
+
+      const rawHay = `${qText}\n${aText}`;
+      const fuzzyHay = normalizeFuzzy(rawHay);
+
+      const okInclude = include.every(t =>
+        t.exact ? rawHay.includes(t.value) : fuzzyHay.includes(t.value)
+      );
+      if (!okInclude) return false;
+
+      const okExclude = exclude.every(t =>
+        t.exact ? !rawHay.includes(t.value) : !fuzzyHay.includes(t.value)
+      );
+      return okExclude;
+    }
+
+    function activeTab() {
+      return tabs.find(t => t.id === activeId) || tabs[0];
+    }
+
+    function tabTitle(t) {
+      if (t.customName) return t.customName;
+      const q = t.query.trim();
+      return q ? q : "新しいタブ";
+    }
+
+    function addTab() {
+      const t = { id: nextId++, customName: null, query: "", page: 1 };
+      tabs.push(t);
+      activeId = t.id;
+      syncToolbar();
+      renderTabs();
+      renderTable();
+    }
+
+    function syncToolbar() {
+      const t = activeTab();
+      if (!t) return;
+      $("queryInput").value = t.query;
+    }
+
+    function renderTabs() {
+      const strip = $("tabstrip");
+      strip.innerHTML = "";
+      tabs.forEach(t => {
+        const el = document.createElement("div");
+        el.className = "tab" + (t.id === activeId ? " active" : "");
+        el.title = tabTitle(t) + "（ダブルクリックで名前変更）";
+        el.innerHTML = `<span class="tab-favicon">Q</span><span class="tab-title">${esc(tabTitle(t))}</span>`;
+        el.addEventListener("click", () => {
+          activeId = t.id;
+          syncToolbar();
+          renderTabs();
+          renderTable();
+        });
+        el.addEventListener("dblclick", () => {
+          const name = prompt("タブ名", t.customName || tabTitle(t));
+          if (name === null) return;
+          t.customName = name.trim() || null;
+          renderTabs();
+        });
+        if (tabs.length > 1) {
+          const close = document.createElement("button");
+          close.type = "button";
+          close.className = "tab-close";
+          close.textContent = "×";
+          close.addEventListener("click", e => {
+            e.stopPropagation();
+            const i = tabs.findIndex(x => x.id === t.id);
+            tabs.splice(i, 1);
+            if (activeId === t.id) activeId = tabs[Math.max(0, i - 1)].id;
+            syncToolbar();
+            renderTabs();
+            renderTable();
+          });
+          el.appendChild(close);
+        }
+        strip.appendChild(el);
+      });
+      const plus = document.createElement("button");
+      plus.type = "button";
+      plus.className = "tab-new";
+      plus.textContent = "+";
+      plus.title = "新しいタブ";
+      plus.addEventListener("click", addTab);
+      strip.appendChild(plus);
+    }
+
+    function applyCSVBuffer(buf) {
+      const text = new TextDecoder("utf-8").decode(buf).replace(/^\uFEFF/, "");
+      const parsed = parseCSV(text, detectDelimiter(text));
+      if (!parsed.length) return;
+
+      qaHeaders = [parsed[0][0] || "質問", parsed[0][1] || "回答"];
+      rows = parsed.slice(1).map(r => ({
+        q: r[0] ?? "",
+        a: r[1] ?? ""
+      }));
+
+      tabs.forEach(t => { t.page = 1; });
+      syncToolbar();
+      $("dropHint").hidden = true;
+      $("table").hidden = false;
+      renderTable();
+    }
+
+    async function loadFile(file) {
+      if (!file) return;
+      const buf = await file.arrayBuffer();
+      applyCSVBuffer(buf);
+    }
+
+    async function loadDefaultCSV() {
+      try {
+        const res = await fetch(DEFAULT_CSV_PATH, { cache: "no-store" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const buf = await res.arrayBuffer();
+        applyCSVBuffer(buf);
+      } catch (_) {
+        if (!rows.length) {
+          $("dropHint").innerHTML =
+            "データを読み込めませんでした";
+          $("dropHint").hidden = false;
+          $("table").hidden = true;
+        }
+      }
+    }
+
+    function goToPage(page) {
+      const t = activeTab();
+      if (!t) return;
+      t.page = page;
+      renderTable();
+    }
+
+    function renderPagination(currentPage, totalPages, hasRows) {
+      const nums = $("pageNumbers");
+      nums.innerHTML = "";
+
+      if (!hasRows || totalPages <= 1) {
+        $("firstPage").disabled = true;
+        $("prevPage").disabled = true;
+        $("nextPage").disabled = true;
+        $("lastPage").disabled = true;
+        if (hasRows) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "page-btn is-current";
+          btn.textContent = "1";
+          btn.setAttribute("aria-current", "page");
+          nums.appendChild(btn);
+        }
+        return;
+      }
+
+      $("firstPage").disabled = currentPage <= 1;
+      $("prevPage").disabled = currentPage <= 1;
+      $("nextPage").disabled = currentPage >= totalPages;
+      $("lastPage").disabled = currentPage >= totalPages;
+
+      const maxVisible = 5;
+      let start = Math.max(1, currentPage - 2);
+      let end = Math.min(totalPages, start + maxVisible - 1);
+      if (end - start + 1 < maxVisible) {
+        start = Math.max(1, end - maxVisible + 1);
+      }
+
+      for (let p = start; p <= end; p++) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "page-btn" + (p === currentPage ? " is-current" : "");
+        btn.textContent = String(p);
+        if (p === currentPage) btn.setAttribute("aria-current", "page");
+        btn.addEventListener("click", () => goToPage(p));
+        nums.appendChild(btn);
+      }
+    }
+
+    function renderTable() {
+      if (!rows.length) {
+        $("count").textContent = "0 / 0 件";
+        renderPagination(1, 1, false);
+        return;
+      }
+      const t = activeTab();
+      const queryObj = parseQuery(t.query);
+      const matched = rows.filter(r => matchesQuery(r.q, r.a, queryObj));
+
+      const pageSize = Number($("pageSize").value) || 50;
+      const totalPages = Math.max(1, Math.ceil(matched.length / pageSize));
+      if (t.page > totalPages) t.page = totalPages;
+      if (t.page < 1) t.page = 1;
+
+      const start = (t.page - 1) * pageSize;
+      const slice = matched.slice(start, start + pageSize);
+
+      $("count").textContent = `${matched.length} / ${rows.length} 件`;
+      renderPagination(t.page, totalPages, matched.length > 0);
+
+      $("thead").innerHTML = `<tr><th>${esc(qaHeaders[0])}</th><th>${esc(qaHeaders[1])}</th></tr>`;
+
+      if (!slice.length) {
+        $("tbody").innerHTML = `<tr><td colspan="2">該当する質問・回答はありません</td></tr>`;
+      } else {
+        $("tbody").innerHTML = slice.map(r =>
+          `<tr><td>${highlightText(r.q, queryObj.include)}</td><td>${highlightText(r.a, queryObj.include)}</td></tr>`
+        ).join("");
+      }
+      $("viewport").scrollTop = 0;
+    }
+
+    addTab();
+    loadDefaultCSV();
+
+    $("queryInput").addEventListener("input", () => {
+      const t = activeTab();
+      if (!t) return;
+      t.query = $("queryInput").value;
+      t.page = 1;
+      renderTabs();
+      renderTable();
+    });
+
+    $("pageSize").addEventListener("change", () => {
+      const t = activeTab();
+      if (t) t.page = 1;
+      renderTable();
+    });
+    $("firstPage").addEventListener("click", () => goToPage(1));
+    $("prevPage").addEventListener("click", () => {
+      const t = activeTab();
+      if (t && t.page > 1) goToPage(t.page - 1);
+    });
+    $("nextPage").addEventListener("click", () => {
+      const t = activeTab();
+      if (t) goToPage(t.page + 1);
+    });
+    $("lastPage").addEventListener("click", () => {
+      const t = activeTab();
+      if (!t) return;
+      const pageSize = Number($("pageSize").value) || 50;
+      const queryObj = parseQuery(t.query);
+      const matchedCount = rows.filter(r => matchesQuery(r.q, r.a, queryObj)).length;
+      goToPage(Math.max(1, Math.ceil(matchedCount / pageSize)));
+    });
+
+    const vp = $("viewport");
+    ["dragenter", "dragover"].forEach(ev => vp.addEventListener(ev, e => {
+      e.preventDefault(); $("dropHint").classList.add("dragover");
+    }));
+    ["dragleave", "drop"].forEach(ev => vp.addEventListener(ev, e => {
+      e.preventDefault(); $("dropHint").classList.remove("dragover");
+    }));
+    vp.addEventListener("drop", e => loadFile(e.dataTransfer.files[0]));
+  </script>
+</body>
+</html>
